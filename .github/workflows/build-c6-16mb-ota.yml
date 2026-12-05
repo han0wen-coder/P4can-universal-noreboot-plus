@@ -10,18 +10,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install arduino-cli & ESP32-P4 core
+      - name: Install arduino-cli & ESP32-P4 core (3.3.x)
         shell: pwsh
         run: |
           choco install arduino-cli -y
           arduino-cli config init --overwrite
           arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core update-index
-          arduino-cli core install esp32:esp32
+          $ver = (arduino-cli core search esp32:esp32 --all |
+            Select-String -Pattern 'esp32:esp32\s+(3\.3\.\d+)' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value } |
+            Sort-Object { [version]$_ } |
+            Select-Object -Last 1)
+          if (-not $ver) { $ver = "3.3.11" }
+          Write-Host "Installing esp32:esp32@$ver"
+          arduino-cli core install "esp32:esp32@$ver"
 
-      - name: Patch Compile-P4-C5-C6.ps1 for 16MB Flash
+      - name: Patch Compile-P4-C5-C6.ps1 for 16MB Flash & clean old builds
         shell: pwsh
         run: |
+          Remove-Item -Path "Final-Build\*.bin" -Force -ErrorAction SilentlyContinue
           $f = "Compile-P4-C5-C6.ps1"
           $c = Get-Content $f -Raw
           $c = $c -replace 'FlashSize=32M', 'FlashSize=16M'
@@ -34,9 +42,10 @@ jobs:
           .\Compile-P4-C5-C6.ps1
 
       - name: Upload 16MB OTA .bin artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: P4can-C6-16MB-OTA
           path: |
-            **/*.OTA*.bin
-            **/*.ino.bin
+            Final-Build/*.OTA*.bin
+            Final-Build/*.FULLFLASH*.bin
